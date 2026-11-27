@@ -9,6 +9,7 @@ try:
     from mcp.server.mcpserver import MCPServer
 except ImportError:  # pragma: no cover - fallback for mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
+from mcp.types import ToolAnnotations
 
 from partner_mcp.git_diff import collect_git_diff
 from partner_mcp.guardrails import (
@@ -28,12 +29,25 @@ from partner_mcp.runners import run_agy
 mcp = MCPServer("partner-mcp-agy")
 round_tracker = RoundTracker()
 
+_READ_ONLY_OPEN_WORLD = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=True,
+)
+_READ_ONLY_LOCAL_REVIEW = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=False,
+)
+
 
 def _agy_bin() -> str:
     return os.environ.get("PARTNER_MCP_AGY_BIN", "agy")
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_OPEN_WORLD)
 async def ask_agy(
     prompt: str,
     cwd: str,
@@ -80,7 +94,7 @@ async def ask_agy(
     return payload
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_OPEN_WORLD)
 async def critique_with_agy(
     objective: str,
     cwd: str,
@@ -130,7 +144,7 @@ async def critique_with_agy(
     return payload
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_LOCAL_REVIEW)
 async def review_diff_with_agy(
     goal: str,
     cwd: str,

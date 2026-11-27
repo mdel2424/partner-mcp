@@ -74,6 +74,11 @@ async def test_mcp_tool_registration_separation() -> None:
     assert agy_tools == {"ask_agy", "critique_with_agy", "review_diff_with_agy"}
     assert codex_tools == {"ask_codex", "critique_with_codex", "review_diff_with_codex"}
 
+    for tool in [*raw_agy, *raw_codex]:
+        assert tool.annotations is not None
+        assert tool.annotations.read_only_hint is True
+        assert tool.annotations.destructive_hint is False
+
 
 async def test_server_agy_three_round_debate_and_non_git_critique(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

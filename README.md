@@ -29,3 +29,19 @@
 ### Literature Review & Research (works in non-Git folders)
 - `"Have Codex critique my research note in synthesis.md along with references.bib and papers/chen2025.pdf, using web search to flag missing papers, citation errors, or logical gaps."`
 - `"Debate with Codex (web search on) whether our evaluation framing in proposal.md misses key baselines or counter-evidence, and give me a consensus vs. disagreement summary."`
+
+---
+
+## Codex Note (`~/.codex/config.toml`)
+
+If Codex auto-review (`approvals_reviewer = "auto_review"`) rejects `agy-partner` calls or they time out at Codex's default 60s limit, add `tool_timeout_sec` and `default_tools_approval_mode` under `[mcp_servers.agy-partner]`:
+
+```toml
+[mcp_servers.agy-partner]
+command = "uv"
+args = ["run", "--directory", "/home/mdel2424/dev/partner-mcp", "partner-mcp-agy"]
+tool_timeout_sec = 600
+default_tools_approval_mode = "approve" # or "writes" to auto-allow read-only tools only
+```
+
+Restart Codex after editing so it reloads the config and MCP tool annotations.
