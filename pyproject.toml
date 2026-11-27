@@ -1,0 +1,31 @@
+[project]
+name = "partner-mcp"
+version = "0.1.0"
+description = "Bidirectional local stdio MCP bridge enabling Codex and Antigravity (agy) to collaborate as read-only cross-model partners."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=1.9.0",
+]
+
+[project.scripts]
+partner-mcp-agy = "partner_mcp.server_agy:main"
+partner-mcp-codex = "partner_mcp.server_codex:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/partner_mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
