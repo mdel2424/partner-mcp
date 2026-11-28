@@ -181,6 +181,8 @@ print(json.dumps({{
     assert recorded["depth"] == "1"
     argv = recorded["argv"]
     assert "-r" in argv and "conv-prev" in argv
+    assert "--model" in argv and "gemini-4-neon-xhigh" in argv
+    assert "--effort" in argv and "xhigh" in argv
     assert "--mode" in argv and "plan" in argv
     assert "--disable-slash-commands" in argv
     assert "--output-format" in argv and "json" in argv
@@ -222,6 +224,8 @@ print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", 
     assert recorded["stdin"] == "Review this carefully"
     argv = recorded["argv"]
     assert "--search" in argv
+    assert "-m" in argv and "gpt-6.2-sol" in argv
+    assert "-c" in argv and 'model_reasoning_effort="xhigh"' in argv
     assert "-s" in argv and "read-only" in argv
     assert "--skip-git-repo-check" in argv
     assert "resume" in argv and "thread-prev" in argv

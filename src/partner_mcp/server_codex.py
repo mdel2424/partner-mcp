@@ -24,7 +24,7 @@ from partner_mcp.prompts import (
     build_critique_prompt,
     build_diff_review_prompt,
 )
-from partner_mcp.runners import run_codex
+from partner_mcp.runners import DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL, run_codex
 
 mcp = MCPServer("partner-mcp-codex")
 round_tracker = RoundTracker()
@@ -45,6 +45,14 @@ _READ_ONLY_LOCAL_REVIEW = ToolAnnotations(
 
 def _codex_bin() -> str:
     return os.environ.get("PARTNER_MCP_CODEX_BIN", "codex")
+
+
+def _codex_model() -> str | None:
+    return os.environ.get("PARTNER_MCP_CODEX_MODEL", DEFAULT_CODEX_MODEL) or None
+
+
+def _codex_effort() -> str | None:
+    return os.environ.get("PARTNER_MCP_CODEX_EFFORT", DEFAULT_CODEX_EFFORT) or None
 
 
 @mcp.tool(annotations=_READ_ONLY_OPEN_WORLD)
@@ -80,6 +88,8 @@ async def ask_codex(
         session_id=session_id,
         enable_web_search=enable_web_search,
         timeout_sec=timeout_sec,
+        model=_codex_model(),
+        effort=_codex_effort(),
         codex_bin=_codex_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)
@@ -130,6 +140,8 @@ async def critique_with_codex(
         session_id=None,
         enable_web_search=enable_web_search,
         timeout_sec=timeout_sec,
+        model=_codex_model(),
+        effort=_codex_effort(),
         codex_bin=_codex_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)
@@ -193,6 +205,8 @@ async def review_diff_with_codex(
         session_id=None,
         enable_web_search=False,
         timeout_sec=timeout_sec,
+        model=_codex_model(),
+        effort=_codex_effort(),
         codex_bin=_codex_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)

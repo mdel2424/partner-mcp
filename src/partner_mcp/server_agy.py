@@ -24,7 +24,7 @@ from partner_mcp.prompts import (
     build_critique_prompt,
     build_diff_review_prompt,
 )
-from partner_mcp.runners import run_agy
+from partner_mcp.runners import DEFAULT_AGY_EFFORT, DEFAULT_AGY_MODEL, run_agy
 
 mcp = MCPServer("partner-mcp-agy")
 round_tracker = RoundTracker()
@@ -45,6 +45,14 @@ _READ_ONLY_LOCAL_REVIEW = ToolAnnotations(
 
 def _agy_bin() -> str:
     return os.environ.get("PARTNER_MCP_AGY_BIN", "agy")
+
+
+def _agy_model() -> str | None:
+    return os.environ.get("PARTNER_MCP_AGY_MODEL", DEFAULT_AGY_MODEL) or None
+
+
+def _agy_effort() -> str | None:
+    return os.environ.get("PARTNER_MCP_AGY_EFFORT", DEFAULT_AGY_EFFORT) or None
 
 
 @mcp.tool(annotations=_READ_ONLY_OPEN_WORLD)
@@ -79,6 +87,8 @@ async def ask_agy(
         cwd=resolved_cwd,
         conversation_id=conversation_id,
         timeout_sec=timeout_sec,
+        model=_agy_model(),
+        effort=_agy_effort(),
         agy_bin=_agy_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)
@@ -128,6 +138,8 @@ async def critique_with_agy(
         cwd=resolved_cwd,
         conversation_id=None,
         timeout_sec=timeout_sec,
+        model=_agy_model(),
+        effort=_agy_effort(),
         agy_bin=_agy_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)
@@ -190,6 +202,8 @@ async def review_diff_with_agy(
         cwd=diff_collection.repo_root,
         conversation_id=None,
         timeout_sec=timeout_sec,
+        model=_agy_model(),
+        effort=_agy_effort(),
         agy_bin=_agy_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)

@@ -23,6 +23,11 @@ from partner_mcp.guardrails import (
 
 TERMINATE_GRACE_SEC = 3.0
 
+DEFAULT_AGY_MODEL = "gemini-4-neon-xhigh"
+DEFAULT_AGY_EFFORT = "xhigh"
+DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
+DEFAULT_CODEX_EFFORT = "xhigh"
+
 
 class RunnerError(Exception):
     """Raised when a partner CLI subprocess fails, times out, or returns unparseable output."""
@@ -274,6 +279,8 @@ async def run_agy(
     cwd: Path,
     conversation_id: str | None = None,
     timeout_sec: int = DEFAULT_TIMEOUT_SEC,
+    model: str | None = DEFAULT_AGY_MODEL,
+    effort: str | None = DEFAULT_AGY_EFFORT,
     agy_bin: str = "agy",
     env: Mapping[str, str] | None = None,
 ) -> RunnerResult:
@@ -287,6 +294,10 @@ async def run_agy(
     cmd: list[str] = [agy_bin]
     if conversation_id:
         cmd.extend(["-r", conversation_id])
+    if model:
+        cmd.extend(["--model", model])
+    if effort:
+        cmd.extend(["--effort", effort])
     cmd.extend(
         [
             "-p",
@@ -339,6 +350,8 @@ async def run_codex(
     session_id: str | None = None,
     enable_web_search: bool = False,
     timeout_sec: int = DEFAULT_TIMEOUT_SEC,
+    model: str | None = DEFAULT_CODEX_MODEL,
+    effort: str | None = DEFAULT_CODEX_EFFORT,
     codex_bin: str = "codex",
     env: Mapping[str, str] | None = None,
 ) -> RunnerResult:
@@ -350,6 +363,10 @@ async def run_codex(
     cmd: list[str] = [codex_bin]
     if enable_web_search:
         cmd.append("--search")
+    if model:
+        cmd.extend(["-m", model])
+    if effort:
+        cmd.extend(["-c", f'model_reasoning_effort="{effort}"'])
     cmd.extend(["-s", "read-only", "-C", str(cwd), "exec"])
 
     if session_id:
