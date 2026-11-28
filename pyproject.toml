@@ -1,7 +1,7 @@
 [project]
 name = "partner-mcp"
 version = "0.1.0"
-description = "Bidirectional local stdio MCP bridge enabling Codex and Antigravity (agy) to collaborate as read-only cross-model partners."
+description = "Local stdio MCP bridge for cross-model review and task delegation between Codex and Antigravity (agy)."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

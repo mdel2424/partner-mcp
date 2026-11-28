@@ -1,9 +1,10 @@
-"""Prompt builders for stateful debate, blind critique, and blind diff review."""
+"""Prompt builders for reviews, debates, and task delegation."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 from partner_mcp.git_diff import DiffCollection
 from partner_mcp.guardrails import MAX_INLINE_BYTES, truncate_inline_text
@@ -29,6 +30,56 @@ READ_ONLY_DIRECTIVE = (
     "You may read local files and search to verify facts, but do NOT edit, create, "
     "or delete any files and do NOT run mutating commands."
 )
+
+DelegationRole = Literal["orchestrator", "explorer", "coder", "verifier"]
+
+DELEGATION_INSTRUCTIONS: dict[DelegationRole, str] = {
+    "orchestrator": (
+        f"{READ_ONLY_DIRECTIVE}\n"
+        "Track the goal, workspace state, dependencies, and completion criteria. "
+        "Use the supplied context first and inspect files only as needed. Return ordered "
+        "tasks with a suggested owner for each and an assessment of what is done."
+    ),
+    "explorer": (
+        f"{READ_ONLY_DIRECTIVE}\n"
+        "Trace the relevant code paths, callers, dependencies, and tests. Return the exact "
+        "files or symbols involved and a short, ordered implementation and verification plan."
+    ),
+    "coder": (
+        "Implement the scoped task in the workspace. Follow repository instructions, "
+        "preserve existing edits, and run focused checks when possible. Report changed files, "
+        "checks and their results, and any work still needed."
+    ),
+    "verifier": (
+        "Review the diff against the objective and acceptance criteria. Run the requested "
+        "checks or discover the relevant tests, linter, and type checker. Leave source files "
+        "and Git state untouched. Report PASS, FAIL, or BLOCKED with commands, exit codes, "
+        "and exact relevant error output. For each failure, say what the coder needs to fix. "
+        "Report checks that could not run as unverified."
+    ),
+}
+
+
+def build_delegation_prompt(
+    role: DelegationRole,
+    objective: str,
+    *,
+    context: str | None = None,
+    acceptance_criteria: Sequence[str] | None = None,
+) -> str:
+    """Build a standalone task from the parent agent's handoff."""
+    sections = [
+        f"Delegated role: {role}\n{DELEGATION_INSTRUCTIONS[role]}",
+        "Work in the supplied workspace. Leave committing, pushing, and dispatching other agents to the parent.",
+        f"Objective:\n{objective.strip()}",
+    ]
+    if acceptance_criteria:
+        criteria = "\n".join(f"- {criterion}" for criterion in acceptance_criteria)
+        sections.append(f"Acceptance criteria:\n{criteria}")
+    if context and context.strip():
+        sections.append(f"Handoff context:\n{context.strip()}")
+    sections.append("End with a concise status, any blockers, and the next concrete step.")
+    return "\n\n".join(sections)
 
 
 def _format_file_pointers(files: Sequence[Path] | None) -> str:

@@ -1,5 +1,20 @@
 # `partner-mcp` — Example Prompts
 
+## Delegate roles from Codex CLI
+
+Start Codex with `csync codex` and assign roles in your prompt. Codex can take any of these roles itself and call `delegate_to_agy` when you assign one to AGY.
+
+| Role | What it delivers |
+| --- | --- |
+| Orchestrator | Breaks down the goal, tracks progress and dependencies, and decides what is done. Codex dispatches any follow-up work. |
+| Explorer / Planner | Identifies the relevant files and dependencies and writes a focused execution plan. |
+| Coder | Implements the scoped change in the current workspace and reports what changed and which checks ran. |
+| Verifier / Critic | Runs relevant tests, lint, and type checks and reviews the diff. Reports a verdict, exact failures, and what the coder needs to fix. |
+
+Try `You’re the orchestrator. Scope the implementation, hand it off to AGY as coder, then check the diff.` Or use `Hand off to AGY to verify this diff. Run the test suite and lint, then report any failing commands and exact errors.`
+
+The MCP result lands in the current Codex session. Codex records the outcome and the next step there, and `csync` pushes the session when Codex exits. Use `csync resume` on the other device to pick it back up. The next AGY handoff starts fresh with the relevant context from Codex. Use your project’s usual Git workflow to transfer code changes.
+
 ## Inside Codex (asking Antigravity)
 
 ### Code Review

@@ -20,8 +20,10 @@ from partner_mcp.guardrails import (
     validate_files,
 )
 from partner_mcp.prompts import (
+    DelegationRole,
     build_ask_prompt,
     build_critique_prompt,
+    build_delegation_prompt,
     build_diff_review_prompt,
 )
 from partner_mcp.runners import DEFAULT_AGY_EFFORT, DEFAULT_AGY_MODEL, run_agy
@@ -41,6 +43,12 @@ _READ_ONLY_LOCAL_REVIEW = ToolAnnotations(
     idempotent_hint=False,
     open_world_hint=False,
 )
+_ROLE_DELEGATION = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
+)
 
 
 def _agy_bin() -> str:
@@ -53,6 +61,52 @@ def _agy_model() -> str | None:
 
 def _agy_effort() -> str | None:
     return os.environ.get("PARTNER_MCP_AGY_EFFORT", DEFAULT_AGY_EFFORT) or None
+
+
+@mcp.tool(annotations=_ROLE_DELEGATION)
+async def delegate_to_agy(
+    role: DelegationRole,
+    objective: str,
+    cwd: str,
+    context: str | None = None,
+    acceptance_criteria: list[str] | None = None,
+    timeout_sec: int = 540,
+) -> dict[str, Any]:
+    """Hand one scoped task to AGY from the current Codex conversation.
+
+    Orchestrator prioritizes work and assesses completion. Explorer plans changes.
+    Coder edits files in cwd. Verifier reviews the diff and runs checks. For example,
+    use this when asked to hand off to AGY to code, plan, orchestrate, or verify.
+    Include relevant plans, paths, or check commands in context. Inspect the diff
+    after a coder run, including on failure, and verify changes before accepting them.
+    If fixes are in scope, send the verifier's exact diagnostics back to the coder.
+    Recap the task, changed files or findings, check results, and next step in Codex for csync.
+    Use workspace-relative paths so the recap makes sense on another machine.
+    """
+    check_recursion_guard()
+    objective = objective.strip()
+    if not objective:
+        raise ValueError("objective must be non-empty.")
+
+    resolved_cwd = validate_cwd(cwd)
+    prompt = build_delegation_prompt(
+        role, objective, context=context, acceptance_criteria=acceptance_criteria
+    )
+    result = await run_agy(
+        prompt,
+        cwd=resolved_cwd,
+        timeout_sec=timeout_sec,
+        model=_agy_model(),
+        effort=_agy_effort(),
+        mode="accept-edits" if role in {"coder", "verifier"} else "plan",
+        agy_bin=_agy_bin(),
+    )
+    return {
+        "role": role,
+        "objective": objective,
+        "response": result.response,
+        "truncated": result.truncated,
+    }
 
 
 @mcp.tool(annotations=_READ_ONLY_OPEN_WORLD)

@@ -29,11 +29,21 @@ def _make_fake_agy(tmp_path: Path) -> Path:
         tmp_path / "fake-agy",
         f"""#!{sys.executable}
 import json, sys
+from pathlib import Path
 argv = sys.argv[1:]
 conv_id = "agy-conv-42"
 if "-r" in argv:
     conv_id = argv[argv.index("-r") + 1]
 prompt = argv[argv.index("-p") + 1] if "-p" in argv else ""
+if prompt.startswith("Delegated role:"):
+    settings = json.loads(argv[argv.index("--settings") + 1]) if "--settings" in argv else {{}}
+    Path("delegation.json").write_text(json.dumps({{
+        "mode": argv[argv.index("--mode") + 1],
+        "sandbox": "--sandbox" in argv,
+        "tool_permission": settings.get("toolPermission"),
+        "resumed": "-r" in argv,
+        "prompt": prompt,
+    }}), encoding="utf-8")
 print(json.dumps({{
     "conversation_id": conv_id,
     "status": "SUCCESS",
@@ -71,13 +81,14 @@ async def test_mcp_tool_registration_separation() -> None:
     agy_tools = {t.name for t in raw_agy}
     codex_tools = {t.name for t in raw_codex}
 
-    assert agy_tools == {"ask_agy", "critique_with_agy", "review_diff_with_agy"}
+    assert agy_tools == {"ask_agy", "critique_with_agy", "review_diff_with_agy", "delegate_to_agy"}
     assert codex_tools == {"ask_codex", "critique_with_codex", "review_diff_with_codex"}
 
     for tool in [*raw_agy, *raw_codex]:
         assert tool.annotations is not None
-        assert tool.annotations.read_only_hint is True
-        assert tool.annotations.destructive_hint is False
+        allows_changes = tool.name == "delegate_to_agy"
+        assert tool.annotations.read_only_hint is (not allows_changes)
+        assert tool.annotations.destructive_hint is allows_changes
 
 
 async def test_server_agy_three_round_debate_and_non_git_critique(
@@ -183,7 +194,7 @@ async def test_stdio_mcp_protocol_end_to_end_with_fake_cli(tmp_path: Path) -> No
             await session.initialize()
             tools = await session.list_tools()
             names = {t.name for t in tools.tools}
-            assert names == {"ask_agy", "critique_with_agy", "review_diff_with_agy"}
+            assert names == {"ask_agy", "critique_with_agy", "review_diff_with_agy", "delegate_to_agy"}
 
             res1 = await session.call_tool(
                 "ask_agy",
@@ -206,3 +217,35 @@ async def test_stdio_mcp_protocol_end_to_end_with_fake_cli(tmp_path: Path) -> No
             data2 = json.loads(res2.content[0].text)
             assert data2["conversation_id"] == data1["conversation_id"]
             assert data2["round"] == 2
+
+            for role, mode in [
+                ("orchestrator", "plan"),
+                ("explorer", "plan"),
+                ("coder", "accept-edits"),
+                ("verifier", "accept-edits"),
+            ]:
+                delegated = await session.call_tool(
+                    "delegate_to_agy",
+                    arguments={
+                        "role": role,
+                        "objective": "Handle the parser change",
+                        "cwd": str(tmp_path),
+                        "context": "Parser tests are in tests/test_parsers.py",
+                        "acceptance_criteria": ["All parser tests pass"],
+                    },
+                )
+                assert not delegated.is_error
+                handoff = json.loads(delegated.content[0].text)
+                assert handoff["role"] == role
+                assert handoff["objective"] == "Handle the parser change"
+                assert handoff["response"].startswith("AGY_REPLY:")
+                assert "conversation_id" not in handoff
+
+                cli_call = json.loads((tmp_path / "delegation.json").read_text())
+                assert cli_call["mode"] == mode
+                assert cli_call["sandbox"] is (mode == "accept-edits")
+                expected_permission = "proceed-in-sandbox" if mode == "accept-edits" else None
+                assert cli_call["tool_permission"] == expected_permission
+                assert cli_call["resumed"] is False
+                assert "tests/test_parsers.py" in cli_call["prompt"]
+                assert "All parser tests pass" in cli_call["prompt"]

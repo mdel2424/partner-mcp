@@ -9,7 +9,7 @@ import signal
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from partner_mcp.guardrails import (
     DEFAULT_TIMEOUT_SEC,
@@ -281,10 +281,11 @@ async def run_agy(
     timeout_sec: int = DEFAULT_TIMEOUT_SEC,
     model: str | None = DEFAULT_AGY_MODEL,
     effort: str | None = DEFAULT_AGY_EFFORT,
+    mode: Literal["plan", "accept-edits"] = "plan",
     agy_bin: str = "agy",
     env: Mapping[str, str] | None = None,
 ) -> RunnerResult:
-    """Run Antigravity (`agy`) in read-only print mode and parse its JSON response."""
+    """Run Antigravity (`agy`) in print mode and parse its JSON response."""
     check_recursion_guard(env)
     child_env = build_child_env(env)
     clamped_timeout = clamp_timeout(timeout_sec)
@@ -298,12 +299,14 @@ async def run_agy(
         cmd.extend(["--model", model])
     if effort:
         cmd.extend(["--effort", effort])
+    if mode == "accept-edits":
+        cmd.extend(["--sandbox", "--settings", json.dumps({"toolPermission": "proceed-in-sandbox"})])
     cmd.extend(
         [
             "-p",
             safe_prompt,
             "--mode",
-            "plan",
+            mode,
             "--disable-slash-commands",
             "--output-format",
             "json",
@@ -327,8 +330,8 @@ async def run_agy(
             raise RunnerError(f"agy exited with code {rc}: {err_excerpt}") from exc
         raise
 
-    if rc != 0 and not response:
-        err_excerpt = stderr.strip()[:500]
+    if rc != 0 and mode == "accept-edits":
+        err_excerpt = stderr.strip()[:500] or "AGY returned a reply before exiting."
         raise RunnerError(f"agy exited with code {rc}: {err_excerpt}")
 
     final_id = parsed_id or (conversation_id or "")
