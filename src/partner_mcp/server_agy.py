@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 try:
     from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
 except ImportError:  # pragma: no cover - fallback for mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
+    from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[no-redef]
 from mcp.types import ToolAnnotations
 
 from partner_mcp.git_diff import collect_git_diff
@@ -26,7 +29,14 @@ from partner_mcp.prompts import (
     build_delegation_prompt,
     build_diff_review_prompt,
 )
-from partner_mcp.runners import DEFAULT_AGY_EFFORT, DEFAULT_AGY_MODEL, run_agy
+from partner_mcp.runners import (
+    DEFAULT_AGY_EFFORT,
+    DEFAULT_AGY_MODEL,
+    AgyApprovalError,
+    RunnerError,
+    RunnerResult,
+    run_agy,
+)
 
 mcp = MCPServer("partner-mcp-agy")
 round_tracker = RoundTracker()
@@ -63,6 +73,47 @@ def _agy_effort() -> str | None:
     return os.environ.get("PARTNER_MCP_AGY_EFFORT", DEFAULT_AGY_EFFORT) or None
 
 
+async def _run_agy_tool(
+    prompt: str,
+    *,
+    cwd: Path,
+    timeout_sec: int,
+    conversation_id: str | None = None,
+    mode: Literal["plan", "accept-edits"] = "plan",
+) -> RunnerResult:
+    try:
+        return await run_agy(
+            prompt,
+            cwd=cwd,
+            timeout_sec=timeout_sec,
+            conversation_id=conversation_id,
+            mode=mode,
+            model=_agy_model(),
+            effort=_agy_effort(),
+            agy_bin=_agy_bin(),
+        )
+    except RunnerError as exc:
+        # Report known failures without returning raw CLI output to the caller.
+        details = f"{exc}\n{exc.__cause__ or ''}".lower()
+        if isinstance(exc, AgyApprovalError) or any(
+            marker in details for marker in ("auto-denied", "headless mode cannot prompt")
+        ):
+            message = (
+                "Antigravity denied a tool that requires approval in headless mode. "
+                "Check AGY permissions for the requested action."
+            )
+        elif any(marker in details for marker in ("print timeout", "timed out", "deadline_exceeded")):
+            message = (
+                "Antigravity timed out before returning a complete result. "
+                "Retry with a longer timeout_sec or a smaller task."
+            )
+        elif "cli binary not found on path" in details:
+            message = "Antigravity CLI was not found. Check the MCP server PATH or PARTNER_MCP_AGY_BIN."
+        else:
+            message = "Antigravity CLI failed. Run AGY in the same workspace to inspect its CLI output."
+        raise ToolError(message) from exc
+
+
 @mcp.tool(annotations=_ROLE_DELEGATION)
 async def delegate_to_agy(
     role: DelegationRole,
@@ -92,14 +143,11 @@ async def delegate_to_agy(
     prompt = build_delegation_prompt(
         role, objective, context=context, acceptance_criteria=acceptance_criteria
     )
-    result = await run_agy(
+    result = await _run_agy_tool(
         prompt,
         cwd=resolved_cwd,
         timeout_sec=timeout_sec,
-        model=_agy_model(),
-        effort=_agy_effort(),
         mode="accept-edits" if role in {"coder", "verifier"} else "plan",
-        agy_bin=_agy_bin(),
     )
     return {
         "role": role,
@@ -136,14 +184,11 @@ async def ask_agy(
         is_resume=bool(conversation_id),
     )
 
-    result = await run_agy(
+    result = await _run_agy_tool(
         built_prompt,
         cwd=resolved_cwd,
         conversation_id=conversation_id,
         timeout_sec=timeout_sec,
-        model=_agy_model(),
-        effort=_agy_effort(),
-        agy_bin=_agy_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)
 
@@ -170,8 +215,8 @@ async def critique_with_agy(
 ) -> dict[str, Any]:
     """Run an unbiased Round-1 blind critique with Antigravity (agy) for research, literature reviews, or docs.
 
-    References local PDFs/notes/BibTeX paths directly so large files are not stuffed
-    into prompts. Returns a conversation_id for immediate follow-up via ask_agy.
+    Pass short drafts inline or reference larger local documents by path. Returns a
+    conversation_id for immediate follow-up via ask_agy.
     """
     check_recursion_guard()
     if not objective or not objective.strip():
@@ -186,15 +231,17 @@ async def critique_with_agy(
         focus=focus,
         enable_web_search=enable_web_search,
     )
+    if draft and draft.strip() and not resolved_files:
+        built_prompt += (
+            "\n\nThe draft to critique is already supplied in this message. "
+            "Analyze it directly and respond in chat. Do not inspect the workspace "
+            "or run shell commands."
+        )
 
-    result = await run_agy(
+    result = await _run_agy_tool(
         built_prompt,
         cwd=resolved_cwd,
-        conversation_id=None,
         timeout_sec=timeout_sec,
-        model=_agy_model(),
-        effort=_agy_effort(),
-        agy_bin=_agy_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)
 
@@ -251,14 +298,10 @@ async def review_diff_with_agy(
         diff_collection,
         focus=focus,
     )
-    result = await run_agy(
+    result = await _run_agy_tool(
         built_prompt,
         cwd=diff_collection.repo_root,
-        conversation_id=None,
         timeout_sec=timeout_sec,
-        model=_agy_model(),
-        effort=_agy_effort(),
-        agy_bin=_agy_bin(),
     )
     round_num, note = round_tracker.record_turn(result.session_id)
 

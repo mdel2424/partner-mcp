@@ -49,13 +49,17 @@ The MCP result lands in the current Codex session. Codex records the outcome and
 
 ## Codex Note (`~/.codex/config.toml`)
 
+Headless AGY cannot approve terminal requests interactively. For a critique of a short outline or Markdown draft, pass the text in `draft` so AGY can review it directly. If AGY times out on a long review, pass a longer `timeout_sec` or narrow the review.
+
+Allow at least 10 extra seconds in Codex's `tool_timeout_sec` beyond the largest AGY `timeout_sec` you use, so AGY can finish writing its result.
+
 If Codex auto-review (`approvals_reviewer = "auto_review"`) rejects `agy-partner` calls or they time out at Codex's default 60s limit, add `tool_timeout_sec` and `default_tools_approval_mode` under `[mcp_servers.agy-partner]`:
 
 ```toml
 [mcp_servers.agy-partner]
 command = "uv"
 args = ["run", "--directory", "/home/mdel2424/dev/partner-mcp", "partner-mcp-agy"]
-tool_timeout_sec = 600
+tool_timeout_sec = 620
 default_tools_approval_mode = "approve" # or "writes" to auto-allow read-only tools only
 ```
 

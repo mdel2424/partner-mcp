@@ -9,6 +9,7 @@ import signal
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 from partner_mcp.guardrails import (
@@ -22,6 +23,8 @@ from partner_mcp.guardrails import (
 )
 
 TERMINATE_GRACE_SEC = 3.0
+AGY_EXIT_GRACE_SEC = 10
+AGY_LOG_TAIL_BYTES = 64 * 1024
 
 DEFAULT_AGY_MODEL = "gemini-4-neon-xhigh"
 DEFAULT_AGY_EFFORT = "xhigh"
@@ -31,6 +34,10 @@ DEFAULT_CODEX_EFFORT = "xhigh"
 
 class RunnerError(Exception):
     """Raised when a partner CLI subprocess fails, times out, or returns unparseable output."""
+
+
+class AgyApprovalError(RunnerError):
+    """AGY reported a headless tool approval denial in its invocation log."""
 
 
 @dataclass(slots=True)
@@ -178,13 +185,18 @@ def _extract_json_object(text: str) -> dict[str, Any]:
 
 def parse_agy_json(stdout: str, stderr: str = "") -> tuple[str, str]:
     """Parse `agy --output-format json` stdout into (conversation_id, response_text)."""
-    payload = _extract_json_object(stdout)
+    try:
+        payload = _extract_json_object(stdout)
+    except RunnerError as exc:
+        if stderr.strip():
+            raise RunnerError(f"{exc} CLI stderr: {stderr.strip()[:500]}") from exc
+        raise
     conversation_id = str(payload.get("conversation_id") or payload.get("session_id") or "").strip()
     status = str(payload.get("status") or "").strip().upper()
     response = payload.get("response")
     response_text = response.strip() if isinstance(response, str) else ""
 
-    if status and status not in {"SUCCESS", "OK", "COMPLETED"} and not response_text:
+    if status and status not in {"SUCCESS", "OK", "COMPLETED"}:
         err_msg = payload.get("error") or payload.get("message") or stderr.strip() or status
         raise RunnerError(f"agy CLI reported status={status}: {err_msg}")
 
@@ -273,6 +285,16 @@ def parse_codex_jsonl(
     raise RunnerError(f"codex CLI returned no response message: {detail}")
 
 
+def _agy_log_has_approval_denial(log_path: Path) -> bool:
+    try:
+        with log_path.open("rb") as log:
+            size = log.seek(0, os.SEEK_END)
+            log.seek(max(0, size - AGY_LOG_TAIL_BYTES))
+            return b"Print mode: soft-denying tool confirmation " in log.read(AGY_LOG_TAIL_BYTES)
+    except OSError:
+        return False
+
+
 async def run_agy(
     prompt: str,
     *,
@@ -290,6 +312,12 @@ async def run_agy(
     child_env = build_child_env(env)
     clamped_timeout = clamp_timeout(timeout_sec)
 
+    if mode == "plan":
+        prompt += (
+            "\n\nThis is a headless session. Use the supplied text and prefer built-in "
+            "file-reading and search tools. If accessing a source requires interactive "
+            "shell approval, report that limit and continue with the available evidence."
+        )
     safe_prompt, _ = truncate_head_tail(prompt, max_bytes=MAX_CLI_ARG_BYTES, label="prompt")
 
     cmd: list[str] = [agy_bin]
@@ -315,24 +343,25 @@ async def run_agy(
         ]
     )
 
-    rc, stdout, stderr = await run_subprocess(
-        cmd,
-        cwd=cwd,
-        timeout_sec=clamped_timeout,
-        env=child_env,
-    )
-
-    try:
-        parsed_id, response = parse_agy_json(stdout, stderr)
-    except RunnerError as exc:
-        if rc != 0:
-            err_excerpt = stderr.strip()[:500] or stdout.strip()[:500]
-            raise RunnerError(f"agy exited with code {rc}: {err_excerpt}") from exc
-        raise
-
-    if rc != 0 and mode == "accept-edits":
-        err_excerpt = stderr.strip()[:500] or "AGY returned a reply before exiting."
-        raise RunnerError(f"agy exited with code {rc}: {err_excerpt}")
+    # Isolate the log so concurrent calls cannot pick up one another's denials.
+    with TemporaryDirectory(prefix="partner-mcp-agy-") as log_dir:
+        log_path = Path(log_dir) / "agy.log"
+        cmd.extend(["--log-file", str(log_path)])
+        try:
+            rc, stdout, stderr = await run_subprocess(
+                cmd,
+                cwd=cwd,
+                timeout_sec=clamped_timeout + AGY_EXIT_GRACE_SEC,
+                env=child_env,
+            )
+            parsed_id, response = parse_agy_json(stdout, stderr)
+            if rc != 0 and mode == "accept-edits":
+                err_excerpt = stderr.strip()[:500] or "AGY returned a reply before exiting."
+                raise RunnerError(f"agy exited with code {rc}: {err_excerpt}")
+        except RunnerError as exc:
+            if _agy_log_has_approval_denial(log_path):
+                raise AgyApprovalError("AGY denied a tool confirmation in headless mode.") from exc
+            raise
 
     final_id = parsed_id or (conversation_id or "")
     capped_response, truncated = truncate_head_tail(

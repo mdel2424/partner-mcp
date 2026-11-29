@@ -35,6 +35,20 @@ conv_id = "agy-conv-42"
 if "-r" in argv:
     conv_id = argv[argv.index("-r") + 1]
 prompt = argv[argv.index("-p") + 1] if "-p" in argv else ""
+if "simulate log-only denial" in prompt:
+    log = Path(argv[argv.index("--log-file") + 1])
+    log.write_text('Print mode: soft-denying tool confirmation "Bash" at step 4\\n'
+                   'private diagnostic detail\\n')
+    print(json.dumps({{"status": "ERROR", "response": "", "error": "turn cancelled"}}))
+    sys.exit(1)
+if "simulate headless denial" in prompt or "simulate deadline" in prompt:
+    error = (
+        'a tool required the command permission that headless mode cannot prompt for'
+        if "simulate headless denial" in prompt else 'print timeout after 45s'
+    )
+    print(json.dumps({{"status": "ERROR", "response": "", "error": error}}))
+    print("private diagnostic detail", file=sys.stderr)
+    sys.exit(1)
 if prompt.startswith("Delegated role:"):
     settings = json.loads(argv[argv.index("--settings") + 1]) if "--settings" in argv else {{}}
     Path("delegation.json").write_text(json.dumps({{
@@ -217,6 +231,19 @@ async def test_stdio_mcp_protocol_end_to_end_with_fake_cli(tmp_path: Path) -> No
             data2 = json.loads(res2.content[0].text)
             assert data2["conversation_id"] == data1["conversation_id"]
             assert data2["round"] == 2
+
+            for objective, message in [
+                ("simulate headless denial", "requires approval in headless mode"),
+                ("simulate log-only denial", "requires approval in headless mode"),
+                ("simulate deadline", "timed out before returning a complete result"),
+            ]:
+                failed = await session.call_tool(
+                    "critique_with_agy",
+                    arguments={"objective": objective, "cwd": str(tmp_path)},
+                )
+                assert failed.is_error
+                assert message in failed.content[0].text
+                assert "private diagnostic detail" not in failed.content[0].text
 
             for role, mode in [
                 ("orchestrator", "plan"),

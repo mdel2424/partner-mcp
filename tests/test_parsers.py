@@ -189,6 +189,25 @@ print(json.dumps({{
     assert "--print-timeout" in argv and "45s" in argv
 
 
+async def test_run_agy_waits_for_print_timeout_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from partner_mcp import runners
+
+    async def report_print_timeout(cmd, *, cwd, timeout_sec, env):
+        assert cmd[cmd.index("--print-timeout") + 1] == "45s"
+        assert timeout_sec == 55
+        return 3, json.dumps({
+            "status": "DEADLINE_EXCEEDED",
+            "response": "Partial result",
+            "error": "print timeout after 45s",
+        }), ""
+
+    monkeypatch.setattr(runners, "run_subprocess", report_print_timeout)
+    with pytest.raises(RunnerError, match="DEADLINE_EXCEEDED.*print timeout after 45s"):
+        await run_agy("Review", cwd=tmp_path, timeout_sec=45, env={})
+
+
 async def test_run_codex_passes_readonly_search_and_stdin(tmp_path: Path) -> None:
     args_file = tmp_path / "codex_args.json"
     fake_codex = _write_executable(
