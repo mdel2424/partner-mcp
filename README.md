@@ -49,7 +49,7 @@ The MCP result lands in the current Codex session. Codex records the outcome and
 
 ## Codex Note (`~/.codex/config.toml`)
 
-Headless AGY cannot approve terminal requests interactively. For a critique of a short outline or Markdown draft, pass the text in `draft` so AGY can review it directly. If AGY times out on a long review, pass a longer `timeout_sec` or narrow the review.
+Headless AGY cannot approve terminal requests interactively. For a critique of a short outline or Markdown draft, pass the text in `draft` so AGY can review it directly. Codex can choose `timeout_sec` per call based on scope. The review tools suggest 300–540 seconds for larger tasks.
 
 Allow at least 10 extra seconds in Codex's `tool_timeout_sec` beyond the largest AGY `timeout_sec` you use, so AGY can finish writing its result.
 

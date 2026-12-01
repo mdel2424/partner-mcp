@@ -170,6 +170,8 @@ async def ask_agy(
 
     Starts a fresh session when conversation_id is omitted, or resumes an existing
     session across 2-3 turns. Works in both git repositories and non-git folders.
+    Choose timeout_sec before calling based on scope. Use the default for quick
+    questions and 300–540 seconds for multi-file investigation or extensive web search.
     """
     check_recursion_guard()
     if not prompt or not prompt.strip():
@@ -217,6 +219,8 @@ async def critique_with_agy(
 
     Pass short drafts inline or reference larger local documents by path. Returns a
     conversation_id for immediate follow-up via ask_agy.
+    Use the default timeout_sec for focused critiques and 300–540 seconds for long
+    documents, multiple sources, or substantial web research.
     """
     check_recursion_guard()
     if not objective or not objective.strip():
@@ -271,6 +275,8 @@ async def review_diff_with_agy(
     Collects git diff (and optional untracked file previews, capped at ~60 KB) on the
     host and sends only goal + diff + focus with no author rationalization.
     Returns a conversation_id for follow-up debate via ask_agy.
+    Use the default timeout_sec for focused diffs and 300–540 seconds for large
+    diffs or reviews that need to trace behavior across several modules.
     """
     check_recursion_guard()
     if not goal or not goal.strip():
