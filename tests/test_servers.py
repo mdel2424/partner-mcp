@@ -28,13 +28,15 @@ def _make_fake_agy(tmp_path: Path) -> Path:
     return _write_executable(
         tmp_path / "fake-agy",
         f"""#!{sys.executable}
-import json, sys
+import json, os, sys
 from pathlib import Path
 argv = sys.argv[1:]
 conv_id = "agy-conv-42"
 if "-r" in argv:
     conv_id = argv[argv.index("-r") + 1]
 prompt = argv[argv.index("-p") + 1] if "-p" in argv else ""
+if trace := os.environ.get("AGY_CONSULT_TEST_TRACE"):
+    Path(trace).write_text(json.dumps({{"cwd": os.getcwd(), "args": argv, "prompt": prompt}}))
 if "simulate log-only denial" in prompt:
     log = Path(argv[argv.index("--log-file") + 1])
     log.write_text('Print mode: soft-denying tool confirmation "Bash" at step 4\\n'
@@ -95,7 +97,7 @@ async def test_mcp_tool_registration_separation() -> None:
     agy_tools = {t.name for t in raw_agy}
     codex_tools = {t.name for t in raw_codex}
 
-    assert agy_tools == {"ask_agy", "critique_with_agy", "review_diff_with_agy", "delegate_to_agy"}
+    assert agy_tools == {"consult_agy", "ask_agy", "critique_with_agy", "review_diff_with_agy", "delegate_to_agy"}
     assert codex_tools == {"ask_codex", "critique_with_codex", "review_diff_with_codex"}
 
     for tool in [*raw_agy, *raw_codex]:
@@ -103,6 +105,33 @@ async def test_mcp_tool_registration_separation() -> None:
         allows_changes = tool.name == "delegate_to_agy"
         assert tool.annotations.read_only_hint is (not allows_changes)
         assert tool.annotations.destructive_hint is allows_changes
+
+
+async def test_consult_agy_uses_a_bounded_fresh_workspace_with_tool_denials(tmp_path, monkeypatch):
+    fake_agy = _make_fake_agy(tmp_path)
+    trace = tmp_path / "trace.json"
+    monkeypatch.setenv("AGY_CONSULT_TEST_TRACE", str(trace))
+    monkeypatch.setenv("PARTNER_MCP_AGY_BIN", str(fake_agy))
+    monkeypatch.delenv("PARTNER_MCP_AGY_CONSULT_MODEL", raising=False)
+    monkeypatch.delenv(DEPTH_ENV_VAR, raising=False)
+    result = await server_agy.consult_agy("How could this lease design fail?", "challenge")
+    assert result["response"].startswith("AGY_REPLY:")
+    assert "conversation_id" not in result
+    observation = json.loads(trace.read_text())
+    assert not Path(observation["cwd"]).exists()  # Fresh temporary directory, cleaned up.
+    assert not Path(observation["cwd"]).is_relative_to(tmp_path)
+    args = observation["args"]
+    settings = json.loads(args[args.index("--settings") + 1])
+    assert args[args.index("--mode") + 1] == "plan"
+    assert args[args.index("--model") + 1] == "gemini-4-neon-low"
+    assert "--effort" not in args and "-r" not in args and "--print-timeout" in args
+    assert settings["toolPermission"] == "strict"
+    assert set(settings["permissions"]["deny"]) == {
+        "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "command(*)", "mcp(*)",
+    }
+    assert "strongest realistic counterexample" in observation["prompt"]
+    with pytest.raises(ValueError, match="4096"):
+        await server_agy.consult_agy("é" * 2050)
 
 
 async def test_server_agy_three_round_debate_and_non_git_critique(
@@ -208,7 +237,7 @@ async def test_stdio_mcp_protocol_end_to_end_with_fake_cli(tmp_path: Path) -> No
             await session.initialize()
             tools = await session.list_tools()
             names = {t.name for t in tools.tools}
-            assert names == {"ask_agy", "critique_with_agy", "review_diff_with_agy", "delegate_to_agy"}
+            assert names == {"consult_agy", "ask_agy", "critique_with_agy", "review_diff_with_agy", "delegate_to_agy"}
 
             res1 = await session.call_tool(
                 "ask_agy",

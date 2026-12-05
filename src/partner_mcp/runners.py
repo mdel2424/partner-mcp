@@ -304,6 +304,7 @@ async def run_agy(
     model: str | None = DEFAULT_AGY_MODEL,
     effort: str | None = DEFAULT_AGY_EFFORT,
     mode: Literal["plan", "accept-edits"] = "plan",
+    text_only: bool = False,
     agy_bin: str = "agy",
     env: Mapping[str, str] | None = None,
 ) -> RunnerResult:
@@ -312,7 +313,9 @@ async def run_agy(
     child_env = build_child_env(env)
     clamped_timeout = clamp_timeout(timeout_sec)
 
-    if mode == "plan":
+    if text_only and (mode != "plan" or conversation_id):
+        raise RunnerError("Text-only consultations must start a fresh plan-mode conversation.")
+    if mode == "plan" and not text_only:
         prompt += (
             "\n\nThis is a headless session. Use the supplied text and prefer built-in "
             "file-reading and search tools. If accessing a source requires interactive "
@@ -327,7 +330,10 @@ async def run_agy(
         cmd.extend(["--model", model])
     if effort:
         cmd.extend(["--effort", effort])
-    if mode == "accept-edits":
+    if text_only:
+        deny = [f"{action}(*)" for action in ("read_file", "write_file", "read_url", "execute_url", "command", "mcp")]
+        cmd.extend(["--settings", json.dumps({"toolPermission": "strict", "permissions": {"deny": deny}})])
+    elif mode == "accept-edits":
         cmd.extend(["--sandbox", "--settings", json.dumps({"toolPermission": "proceed-in-sandbox"})])
     cmd.extend(
         [
@@ -355,7 +361,7 @@ async def run_agy(
                 env=child_env,
             )
             parsed_id, response = parse_agy_json(stdout, stderr)
-            if rc != 0 and mode == "accept-edits":
+            if rc != 0 and (text_only or mode == "accept-edits"):
                 err_excerpt = stderr.strip()[:500] or "AGY returned a reply before exiting."
                 raise RunnerError(f"agy exited with code {rc}: {err_excerpt}")
         except RunnerError as exc:

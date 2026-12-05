@@ -2,7 +2,7 @@
 
 ## Pi and Antigravity
 
-Pi can use the existing `partner-mcp-agy` server directly. Configure it in `~/.pi/agent/mcp.json` with `timeout: 620` (seconds) and `exposure: "direct"`, or use the [local-tooling Pi installer](https://github.com/mdel2424/local-tooling/blob/main/docs/pi-migration.md). `pi mcp list` should show four AGY tools. Try “Have Antigravity do a blind diff review, then verify its findings” or “Delegate verification of this diff to AGY and check the exact test output.”
+Pi can use the existing `partner-mcp-agy` server directly. Configure it in `~/.pi/agent/mcp.json` with `timeout: 620` (seconds) and `exposure: "direct"`, or use the [local-tooling Pi installer](https://github.com/mdel2424/local-tooling/blob/main/docs/pi-migration.md). `pi mcp list` shows the AGY tools. Start with `consult_agy(question, stance)` for a quick second opinion: `collaborate` looks for a useful alternative and `challenge` looks for realistic failure modes. This sends only the question, starts in a temporary directory with strict tool denials, and uses low effort by default. Use the approval-gated file review or delegation tools when AGY actually needs the workspace.
 
 For the reverse direction, configure `partner-mcp-pi` as a stdio server in Antigravity. It offers `ask_pi`, `critique_with_pi`, and `review_diff_with_pi`. It uses Pi's configured model (override with `PARTNER_MCP_PI_MODEL` / `PARTNER_MCP_PI_THINKING`) and no Pi tools, project context, or persisted sessions. Pass an inline draft or explicit UTF-8 files for critique. The review has no web access. Use the returned `session_id` for up to three debate rounds while the MCP server is running. The named Codex partner remains available for older workflows.
 

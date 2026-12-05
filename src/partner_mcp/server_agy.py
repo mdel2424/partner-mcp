@@ -1,9 +1,10 @@
-"""partner-mcp-agy: stdio MCP server exposing Antigravity (agy) tools to Codex."""
+"""partner-mcp-agy: stdio MCP server exposing Antigravity (agy) to Pi and Codex."""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 try:
@@ -19,6 +20,7 @@ from partner_mcp.guardrails import (
     DEFAULT_TIMEOUT_SEC,
     RoundTracker,
     check_recursion_guard,
+    truncate_head_tail,
     validate_cwd,
     validate_files,
 )
@@ -40,6 +42,7 @@ from partner_mcp.runners import (
 
 mcp = MCPServer("partner-mcp-agy")
 round_tracker = RoundTracker()
+DEFAULT_CONSULT_MODEL = "gemini-4-neon-low"
 
 _READ_ONLY_OPEN_WORLD = ToolAnnotations(
     read_only_hint=True,
@@ -80,6 +83,7 @@ async def _run_agy_tool(
     timeout_sec: int,
     conversation_id: str | None = None,
     mode: Literal["plan", "accept-edits"] = "plan",
+    text_only: bool = False,
 ) -> RunnerResult:
     try:
         return await run_agy(
@@ -88,8 +92,9 @@ async def _run_agy_tool(
             timeout_sec=timeout_sec,
             conversation_id=conversation_id,
             mode=mode,
-            model=_agy_model(),
-            effort=_agy_effort(),
+            text_only=text_only,
+            model=(os.environ.get("PARTNER_MCP_AGY_CONSULT_MODEL", DEFAULT_CONSULT_MODEL) or None) if text_only else _agy_model(),
+            effort=None if text_only else _agy_effort(),
             agy_bin=_agy_bin(),
         )
     except RunnerError as exc:
@@ -112,6 +117,32 @@ async def _run_agy_tool(
         else:
             message = "Antigravity CLI failed. Run AGY in the same workspace to inspect its CLI output."
         raise ToolError(message) from exc
+
+
+@mcp.tool(annotations=_READ_ONLY_OPEN_WORLD)
+async def consult_agy(question: str, stance: Literal["collaborate", "challenge"] = "collaborate") -> dict[str, Any]:
+    """Quick second opinion from AGY. Use a short, non-sensitive question; no files, commands, or web browsing.
+
+    Use 'collaborate' for a useful alternative or diagnostic; 'challenge' for counterexamples and failure modes.
+    """
+    check_recursion_guard()
+    question = question.strip()
+    if not question or len(question.encode("utf-8")) > 4096:
+        raise ValueError("Supply one non-empty question of at most 4096 UTF-8 bytes.")
+    approach = (
+        "Look for the strongest realistic counterexample or flaw. Do not invent an objection if none is supported."
+        if stance == "challenge" else
+        "Think independently. Offer one useful alternative, diagnostic, or next step that the caller may have missed."
+    )
+    prompt = (
+        "You are a text-only peer consultant. Work only from the question below. Do not call tools, search the web, "
+        "inspect files, ask for approval, or claim to have run checks. If evidence is missing, say how to verify it.\n"
+        f"{approach} Answer in at most three concrete bullets.\n\nQuestion:\n{question}"
+    )
+    with TemporaryDirectory(prefix="agy-consult-") as workspace:
+        result = await _run_agy_tool(prompt, cwd=Path(workspace), timeout_sec=60, text_only=True)
+    response, clipped = truncate_head_tail(result.response, max_bytes=2048)
+    return {"response": response, "truncated": clipped or result.truncated}
 
 
 @mcp.tool(annotations=_ROLE_DELEGATION)
