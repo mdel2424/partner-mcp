@@ -1,7 +1,7 @@
 [project]
 name = "partner-mcp"
 version = "0.1.0"
-description = "Local stdio MCP bridge for cross-model review and task delegation between Codex and Antigravity (agy)."
+description = "Local stdio MCP bridge for cross-model review and delegation with Antigravity, Pi, and Codex."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -11,6 +11,7 @@ dependencies = [
 [project.scripts]
 partner-mcp-agy = "partner_mcp.server_agy:main"
 partner-mcp-codex = "partner_mcp.server_codex:main"
+partner-mcp-pi = "partner_mcp.server_pi:main"
 
 [dependency-groups]
 dev = [

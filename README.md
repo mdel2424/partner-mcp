@@ -1,5 +1,11 @@
 # `partner-mcp` — Example Prompts
 
+## Pi and Antigravity
+
+Pi can use the existing `partner-mcp-agy` server directly. Configure it in `~/.pi/agent/mcp.json` with `timeout: 620` (seconds) and `exposure: "direct"`, or use the [local-tooling Pi installer](https://github.com/mdel2424/local-tooling/blob/main/docs/pi-migration.md). `pi mcp list` should show four AGY tools. Try “Have Antigravity do a blind diff review, then verify its findings” or “Delegate verification of this diff to AGY and check the exact test output.”
+
+For the reverse direction, configure `partner-mcp-pi` as a stdio server in Antigravity. It offers `ask_pi`, `critique_with_pi`, and `review_diff_with_pi`. It uses Pi's configured model (override with `PARTNER_MCP_PI_MODEL` / `PARTNER_MCP_PI_THINKING`) and no Pi tools, project context, or persisted sessions. Pass an inline draft or explicit UTF-8 files for critique. The review has no web access. Use the returned `session_id` for up to three debate rounds while the MCP server is running. The named Codex partner remains available for older workflows.
+
 ## Delegate roles from Codex CLI
 
 Start Codex with `csync codex` and assign roles in your prompt. Codex can take any of these roles itself and call `delegate_to_agy` when you assign one to AGY.
